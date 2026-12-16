@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from knowdex.citations import parse_citation_spec
 from knowdex.errors import CorruptData, NotFound, ParserError, ParserUnavailable, UsageError
 from knowdex.hashing import assets_digest, sha256_bytes, sha256_file, sha256_text
 from knowdex.models import Locator, ParseRequest, StoragePolicy
@@ -611,3 +612,82 @@ def test_parse_request_and_models_roundtrip() -> None:
     policy = StoragePolicy().as_dict()
     assert policy["content_mode"] == "embedded"
     assert policy["assets_mode"] == "external"
+
+
+def test_citation_modes_and_source_links(tmp_path: Path) -> None:
+    parser_file = tmp_path / "cite_parser.py"
+    write_text(
+        parser_file,
+        textwrap.dedent(
+            """\
+            from knowdex.models import Locator, ParsedBundle, ParseRequest
+
+            class CiteParser:
+                name = "cite-parser"
+                version = "1"
+
+                def parse(self, request: ParseRequest) -> ParsedBundle:
+                    (request.out_dir / "doc.md").write_text(
+                        "# Heading\\n\\nCitable body text", encoding="utf-8"
+                    )
+                    return ParsedBundle(
+                        directory=request.out_dir,
+                        format="markdown",
+                        entry="doc.md",
+                        locators=(Locator(kind="page", index=7, line_start=1, line_end=3),),
+                    )
+            """
+        ),
+    )
+    folder = tmp_path / "materials"
+    source = write_text(folder / "lecture.md", "source")
+    spec = f"{parser_file}:CiteParser"
+    with make_store(tmp_path) as store:
+        store.sync(folder, parser=spec)
+        hits = store.search("Citable", citation="page")
+        assert len(hits) == 1
+        hit = hits[0]
+        assert hit["source_state"] == "local"
+        assert hit["source_available"] is True
+        assert hit["source_url"] == source.resolve().as_uri()
+        assert hit["citation"] == {
+            "source": "lecture.md",
+            "url": source.resolve().as_uri(),
+            "type": "page",
+            "page": 7,
+        }
+        lines_hit = store.search("Citable", citation="lines")[0]
+        assert lines_hit["citation"]["type"] == "lines"
+        assert lines_hit["citation"]["line_start"] <= lines_hit["citation"]["line_end"]
+        heading_hit = store.search("Citable", citation="heading")[0]
+        assert heading_hit["citation"] == {
+            "source": "lecture.md",
+            "url": source.resolve().as_uri(),
+            "type": "heading",
+            "heading": "Heading",
+        }
+        missing_kind = store.search("Citable", citation="slide")[0]
+        assert missing_kind["citation"]["type"] is None
+        assert missing_kind["citation"]["url"] == source.resolve().as_uri()
+        shown = store.show(int(hit["chunk_id"]), citation="page")
+        assert shown["citation"]["type"] == "page"
+        assert shown["source_url"] == source.resolve().as_uri()
+        outline = store.outline("lecture.md")
+        assert outline["source_state"] == "local"
+        assert outline["source_url"] == source.resolve().as_uri()
+        portable = tmp_path / "portable.knowdex"
+        store.export_portable(portable)
+        with KnowledgeStore.open(portable) as portable_store:
+            portable_hits = portable_store.search("Citable")
+            assert portable_hits[0]["source_state"] == "portable"
+            assert portable_hits[0]["source_available"] is False
+            assert portable_hits[0]["source_url"] is None
+            assert portable_hits[0]["citation"]["url"] is None
+        source.unlink()
+        after_delete = store.search("Citable")[0]
+        assert after_delete["source_available"] is False
+        assert after_delete["source_url"] is None
+    with pytest.raises(UsageError, match="invalid --cite"):
+        parse_citation_spec("bogus")
+    assert parse_citation_spec("page,lines") == ("page", "lines")
+    assert parse_citation_spec("auto") == ("page", "slide", "sheet", "heading", "lines")

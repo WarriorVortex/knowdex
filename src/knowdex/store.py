@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
+from knowdex.citations import build_citation, parse_citation_spec, source_link
 from knowdex.contracts import DB_SCHEMA
 from knowdex.errors import (
     CorruptData,
@@ -971,9 +972,17 @@ class KnowledgeStore:
         source_prefix: str | None = None,
         no_assets: bool = False,
         kind: str | None = None,
+        citation: str = "auto",
     ) -> list[dict[str, Any]]:
+        parse_citation_spec(citation)
         filters = SearchFilters(source_prefix=source_prefix, no_assets=no_assets, kind=kind)
-        return self.search_backend.search(self.conn, query, filters, limit)
+        hits = self.search_backend.search(self.conn, query, filters, limit)
+        for hit in hits:
+            url, available = source_link(str(hit["source_state"]), hit.get("source_uri"))
+            hit["source_url"] = url
+            hit["source_available"] = available
+            hit["citation"] = build_citation(hit, citation, url)
+        return hits
 
     def _chunk_payload(self, row: sqlite3.Row) -> dict[str, Any]:
         return {
@@ -990,9 +999,11 @@ class KnowledgeStore:
             "text": str(row["text"]),
         }
 
-    def show(self, chunk_id: int, *, around: int = 1) -> dict[str, Any]:
+    def show(self, chunk_id: int, *, around: int = 1, citation: str = "auto") -> dict[str, Any]:
+        parse_citation_spec(citation)
         row = self.conn.execute(
-            "SELECT c.*, d.rel_path, d.title, d.content_format, d.parser_name, d.parser_version "
+            "SELECT c.*, d.rel_path, d.title, d.content_format, d.parser_name, "
+            "d.parser_version, d.source_state, d.source_uri "
             "FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.id = ?",
             (chunk_id,),
         ).fetchone()
@@ -1005,13 +1016,22 @@ class KnowledgeStore:
             "ORDER BY ordinal",
             (doc_id, ordinal - max(around, 0), ordinal + max(around, 0)),
         ).fetchall()
+        source = str(row["rel_path"])
+        url, available = source_link(str(row["source_state"]), row["source_uri"])
+        chunk_payload = self._chunk_payload(row)
+        chunk_payload["source"] = source
         return {
-            "source": str(row["rel_path"]),
+            "source": source,
             "title": row["title"],
+            "source_state": str(row["source_state"]),
+            "source_uri": row["source_uri"],
+            "source_url": url,
+            "source_available": available,
             "content_format": str(row["content_format"]),
             "parser": {"name": str(row["parser_name"]), "version": str(row["parser_version"])},
             "chunk": self._chunk_payload(row),
             "chunks": [self._chunk_payload(item) for item in neighbors],
+            "citation": build_citation(chunk_payload, citation, url),
         }
 
     def _find_document(self, source: str) -> sqlite3.Row:
@@ -1037,9 +1057,14 @@ class KnowledgeStore:
         headings = _load_json(row["outline_json"], [])
         if not isinstance(headings, list):
             headings = []
+        url, available = source_link(str(row["source_state"]), row["source_uri"])
         return {
             "source": str(row["rel_path"]),
             "title": row["title"],
+            "source_state": str(row["source_state"]),
+            "source_uri": row["source_uri"],
+            "source_url": url,
+            "source_available": available,
             "headings": headings,
         }
 

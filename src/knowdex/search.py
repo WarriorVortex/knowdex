@@ -106,7 +106,7 @@ class FTS5SearchBackend:
         sql = (
             "SELECT c.id AS chunk_id, c.document_id, c.ordinal, c.kind, c.heading, "
             "c.heading_path, c.page, c.slide, c.sheet, c.line_start, c.line_end, "
-            "d.rel_path AS source, d.title, "
+            "d.rel_path AS source, d.title, d.source_state, d.source_uri, "
             "bm25(chunks_fts, 10.0, 1.0) AS rank, "
             "snippet(chunks_fts, 1, '[', ']', '...', 16) AS snippet "
             "FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid "
@@ -130,6 +130,8 @@ class FTS5SearchBackend:
                     "ordinal": int(row["ordinal"]),
                     "source": str(row["source"]),
                     "title": row["title"],
+                    "source_state": str(row["source_state"]),
+                    "source_uri": row["source_uri"],
                     "kind": str(row["kind"]),
                     "heading": row["heading"],
                     "heading_path": heading_path if isinstance(heading_path, list) else [],

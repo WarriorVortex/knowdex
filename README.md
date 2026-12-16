@@ -124,14 +124,28 @@ Exit codes: `0` success, `2` usage error, `3` completed with warnings/errors,
 | `knowdex init [FOLDER] [--kb DIR]` | Initialize `.kb/kb.sqlite` and storage policy |
 | `knowdex sync FOLDER [--kb DIR] [--parser SPEC] [--no-assets]` | Incrementally index a folder |
 | `knowdex status [--kb PATH]` | Counts, storage policy and indexed documents |
-| `knowdex search QUERY [--kb PATH] [--limit N] [--source PREFIX] [--no-assets] [--kind KIND]` | BM25 search over chunks |
-| `knowdex show CHUNK_ID [--kb PATH] [--around N]` | Show a chunk with neighboring chunks |
+| `knowdex search QUERY [--kb PATH] [--limit N] [--source PREFIX] [--no-assets] [--kind KIND] [--cite MODE]` | BM25 search over chunks |
+| `knowdex show CHUNK_ID [--kb PATH] [--around N] [--cite MODE]` | Show a chunk with neighboring chunks |
 | `knowdex outline SOURCE [--kb PATH]` | Show headings of a document |
 | `knowdex verify [--kb PATH]` | Check SQLite, FTS, hashes and object counts |
 | `knowdex storage show/set/rebalance [--kb PATH]` | Inspect or change storage policy and rebalance objects |
 | `knowdex gc [--kb PATH]` | Remove unreferenced objects and orphan files |
 | `knowdex export DEST [--kb PATH] [--assets embed\|omit] [--force]` | Create a portable `.knowdex` snapshot |
 | `knowdex import SRC [--kb DIR] [--on-conflict skip\|replace]` | Import a portable snapshot |
+
+Search and show accept `--cite` to select the citation locator:
+
+- `auto` (default): priority `page, slide, sheet, heading, lines`;
+- a single kind (`page`, `slide`, `sheet`, `heading`, `lines`) or a
+  comma-separated priority list such as `page,heading,lines`.
+
+Each hit and `show` result includes a `citation` object like
+`{"source": "...", "url": "file:///...", "type": "page", "page": 4}` and source
+fields `source_state`, `source_uri`, `source_url`, `source_available`.
+`source_state` is `local` for documents linked to a source folder and
+`portable` for imported or `.knowdex` documents; `source_url` is a `file://`
+URI only when the source is local and still exists. `outline` and `status`
+also report the document `source_state` (`status`) / `source_url` (`outline`).
 
 All commands support `--json`. The JSON envelope is:
 

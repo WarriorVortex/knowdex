@@ -6,6 +6,15 @@ All notable changes to this project. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- `search`/`show` `--cite MODE`: choose citation locator (`page`, `slide`,
+  `sheet`, `heading`, `lines`, `auto` or a priority list);
+- `citation` object and `source_state` / `source_uri` / `source_url` /
+  `source_available` fields in search hits, `show` and `outline`;
+- absolute `file://` source links for local documents when the source file
+  still exists; portable/imported documents have no source link;
+
 ## [0.1.0.dev0] - 2026-12-16
 
 ### Added

@@ -39,24 +39,35 @@ description: Создание и использование локальной �
    - `unchanged`: файлы не менялись, повторный парсинг не выполнялся.
 5. Для поиска:
    ```powershell
-   knowdex search "<запрос>" --kb "<kb>" --limit 8 --json
+   knowdex search "<запрос>" --kb "<kb>" --limit 8 --cite auto --json
    ```
-   - если хитов нет или мало — переформулировать запрос (синонимы, аббревиатуры,
-     другой язык термина) и повторить, не более 2–3 попыток;
+   - `--cite` задаёт, что использовать в ссылке на оригинал:
+     `page`, `slide`, `sheet`, `heading`, `lines` или список приоритетов
+     `page,heading,lines`; `auto` выбирает первый доступный локатор
+     (`page → slide → sheet → heading → lines`);
+   - в каждом хите есть готовое поле `citation` (`source`, `url`, `type` и
+     соответствующий локатор); используй его в ответе;
+   - `source_state = "local"` и непустой `source_url` означают, что оригинал
+     доступен по `file://`-ссылке; для `source_state = "portable"` (импорт или
+     `.knowdex`) `source_url = null`, ссылку на файл не давать;
+   - `--cite page` для PDF/страниц, `--cite slide` для PPTX, `--cite sheet`
+     для XLSX, `--cite lines`/`heading` для Markdown;
    - `--no-assets` исключает текстовые чанки, полученные из ассетов/картинок;
    - `--source "<префикс>"` ограничивает поиск подпапкой;
    - `--limit` обычно 5–10.
 6. Для лучших хитов раскрыть контекст:
    ```powershell
-   knowdex show <chunk_id> --kb "<kb>" --around 1 --json
+   knowdex show <chunk_id> --kb "<kb>" --around 1 --cite page --json
    ```
+   `show` также возвращает `citation`, `source_state`, `source_url`.
    При необходимости узнать структуру документа:
    ```powershell
    knowdex outline "<source>" --kb "<kb>" --json
    ```
 7. Отвечать только по найденным фрагментам. Указывать источник в виде
-   `[source, heading, slide/page/sheet, lines N-M]`. Если ответа нет — честно
-   сказать, что в базе знаний не найдено.
+   `[source, heading, slide/page/sheet, lines N-M]`, используя `citation` из
+   запроса; если `source_url` не пуст, приложить ссылку на оригинал. Если
+   ответа нет — честно сказать, что в базе знаний не найдено.
 8. Поддерживать базу:
    - `knowdex status --kb "<kb>" --json` — состояние и документы;
    - `knowdex verify --kb "<kb>" --json` — проверка целостности (код `6` при

@@ -238,12 +238,24 @@ def _build_parser() -> argparse.ArgumentParser:
     search_parser.add_argument("--source", metavar="PREFIX")
     search_parser.add_argument("--no-assets", action="store_true")
     search_parser.add_argument("--kind", metavar="KIND")
+    search_parser.add_argument(
+        "--cite",
+        default="auto",
+        metavar="MODE",
+        help="citation locator: auto or comma-separated page,slide,sheet,heading,lines",
+    )
     _add_json(search_parser)
 
     show_parser = sub.add_parser("show", help="show a chunk with neighbors")
     show_parser.add_argument("chunk_id", type=int)
     show_parser.add_argument("--kb", metavar="PATH")
     show_parser.add_argument("--around", type=int, default=1)
+    show_parser.add_argument(
+        "--cite",
+        default="auto",
+        metavar="MODE",
+        help="citation locator: auto or comma-separated page,slide,sheet,heading,lines",
+    )
     _add_json(show_parser)
 
     outline_parser = sub.add_parser("outline", help="show document headings")
@@ -369,6 +381,7 @@ def _run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 source_prefix=args.source,
                 no_assets=args.no_assets,
                 kind=args.kind,
+                citation=args.cite,
             )
         result = {"query": args.query, "hits": hits}
         if args.json:
@@ -378,7 +391,7 @@ def _run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         return result, 0
     if command == "show":
         with _open_read_store(args) as store:
-            result = store.show(args.chunk_id, around=args.around)
+            result = store.show(args.chunk_id, around=args.around, citation=args.cite)
         if args.json:
             _print_json(_envelope("show", result=result))
         else:
