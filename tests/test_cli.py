@@ -176,3 +176,26 @@ def test_cli_warning_exit_and_error_envelopes(
     code = main(["search", "x", "--kb", str(tmp_path / "missing")])
     assert code == 2
     assert "error:" in capsys.readouterr().err
+
+
+def test_default_kb_directory_is_dot_knowdex(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    materials = tmp_path / "materials"
+    write_md(materials / "a.md", "# T\n\nDefault directory test\n")
+    code, payload = run_json(capsys, ["sync", str(materials), "--json"])
+    assert code == 0
+    kb_dir = materials / ".knowdex"
+    assert (kb_dir / "kb.sqlite").is_file()
+    assert payload["result"]["kb_path"] == str((kb_dir / "kb.sqlite").resolve())
+    code, payload = run_json(capsys, ["search", "Default", "--kb", str(kb_dir), "--json"])
+    assert code == 0
+    assert payload["result"]["hits"]
+    code, payload = run_json(capsys, ["sync", str(materials), "--images", "none", "--json"])
+    assert code == 0
+    assert payload["result"]["stats"]["updated"] == 1
+    code, payload = run_json(
+        capsys, ["sync", str(materials), "--no-assets", "--images", "all", "--json"]
+    )
+    assert code == 2
+    assert payload["error"]["code"] == "usage_error"

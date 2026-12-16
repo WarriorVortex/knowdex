@@ -8,6 +8,9 @@ All notable changes to this project. Format follows
 
 ### Added
 
+- default knowledge-base directory renamed from `.kb` to `.knowdex`;
+- `sync --images all|hybrid|none` (alias `--no-assets` -> `none`) and
+  `parser_config_hash` cache invalidation when image policy changes;
 - `search`/`show` `--cite MODE`: choose citation locator (`page`, `slide`,
   `sheet`, `heading`, `lines`, `auto` or a priority list);
 - `citation` object and `source_state` / `source_uri` / `source_url` /

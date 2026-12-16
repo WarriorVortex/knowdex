@@ -50,14 +50,14 @@ def _read_kb_path(args: argparse.Namespace) -> Path:
     kb = _kb_arg(args)
     if kb is not None:
         return kb
-    return Path.cwd() / ".kb"
+    return Path.cwd() / ".knowdex"
 
 
 def _sync_kb_path(args: argparse.Namespace) -> Path:
     kb = _kb_arg(args)
     if kb is not None:
         return kb
-    return Path(args.folder).expanduser().resolve() / ".kb"
+    return Path(args.folder).expanduser().resolve() / ".knowdex"
 
 
 def _citation(hit: dict[str, Any]) -> str:
@@ -224,7 +224,13 @@ def _build_parser() -> argparse.ArgumentParser:
     sync_parser.add_argument("folder")
     sync_parser.add_argument("--kb", metavar="DIR")
     sync_parser.add_argument("--parser", default="auto", metavar="NAME|PATH.py:Class")
-    sync_parser.add_argument("--no-assets", action="store_true", help="skip asset extraction")
+    sync_parser.add_argument(
+        "--images",
+        choices=("all", "hybrid", "none"),
+        default=None,
+        help="image extraction mode: all, hybrid (default) or none",
+    )
+    sync_parser.add_argument("--no-assets", action="store_true", help="alias for --images none")
     _add_json(sync_parser)
 
     status_parser = sub.add_parser("status", help="show knowledge base status")
@@ -326,7 +332,7 @@ def _run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             _human_parsers(result)
         return result, 0
     if command == "init":
-        kb_root = _kb_arg(args) or (Path(args.folder).expanduser().resolve() / ".kb")
+        kb_root = _kb_arg(args) or (Path(args.folder).expanduser().resolve() / ".knowdex")
         policy = StoragePolicy(
             content_mode=args.content_mode,
             content_max_chars=args.content_max_chars,
@@ -345,18 +351,19 @@ def _run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 print(f"initialized: {store.db_path}")
         return result, 0
     if command == "sync":
+        if args.no_assets and args.images is not None and args.images != "none":
+            raise UsageError("cannot combine --no-assets with --images " + args.images)
+        images_mode = (
+            args.images if args.images is not None else ("none" if args.no_assets else "hybrid")
+        )
         kb_path = _sync_kb_path(args)
-        if kb_path.is_file() or kb_path.suffix == ".knowdex":
+        if kb_path.is_file() or (kb_path.suffix == ".knowdex" and not kb_path.is_dir()):
             with KnowledgeStore.open(kb_path) as store:
-                stats, warnings = store.sync(
-                    args.folder, parser=args.parser, include_assets=not args.no_assets
-                )
+                stats, warnings = store.sync(args.folder, parser=args.parser, images=images_mode)
                 kb_display = str(store.db_path)
         else:
             with KnowledgeStore.initialize(kb_path) as store:
-                stats, warnings = store.sync(
-                    args.folder, parser=args.parser, include_assets=not args.no_assets
-                )
+                stats, warnings = store.sync(args.folder, parser=args.parser, images=images_mode)
                 kb_display = str(store.db_path)
         result = {"kb_path": kb_display, "stats": stats.as_dict(), "warnings": warnings}
         exit_code = 3 if warnings else 0
@@ -484,7 +491,7 @@ def _run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             _human_export(result)
         return result, 0
     if command == "import":
-        kb_root = _kb_arg(args) or (Path.cwd() / ".kb")
+        kb_root = _kb_arg(args) or (Path.cwd() / ".knowdex")
         if kb_root.is_file() or kb_root.suffix == ".knowdex":
             raise UsageError("import target must be a knowledge base directory")
         with KnowledgeStore.initialize(kb_root) as store:

@@ -154,8 +154,19 @@ CREATE VIRTUAL TABLE chunks_fts USING fts5(
 """
 
 SKIP_DIRS = frozenset(
-    {".kb", ".git", ".venv", "venv", "__pycache__", "node_modules", ".mypy_cache", ".pytest_cache"}
+    {
+        ".knowdex",
+        ".kb",
+        ".git",
+        ".venv",
+        "venv",
+        "__pycache__",
+        "node_modules",
+        ".mypy_cache",
+        ".pytest_cache",
+    }
 )
+IMAGES_MODES = ("all", "hybrid", "none")
 
 PORTABLE_VALUES_SQL = "VALUES (?, NULL, 'portable', " + ", ".join(["?"] * 18) + ")"
 
@@ -301,7 +312,10 @@ class KnowledgeStore:
     @classmethod
     def open(cls, path: str | Path, *, read_only: bool = False) -> KnowledgeStore:
         raw = Path(path).expanduser()
-        if raw.is_file() or raw.suffix in {".knowdex", ".sqlite", ".db"}:
+        if raw.is_dir():
+            root = raw.resolve()
+            db_path = root / "kb.sqlite"
+        elif raw.is_file() or raw.suffix in {".knowdex", ".sqlite", ".db"}:
             db_path = raw.resolve()
             root = db_path.parent
         else:
@@ -488,8 +502,18 @@ class KnowledgeStore:
         folder: str | Path,
         *,
         parser: str = "auto",
-        include_assets: bool = True,
+        images: str = "hybrid",
+        include_assets: bool | None = None,
     ) -> tuple[SyncStats, list[str]]:
+        if include_assets is not None:
+            images = "hybrid" if include_assets else "none"
+        image_mode = images.strip().lower()
+        if image_mode not in IMAGES_MODES:
+            raise UsageError(
+                f"unknown images mode: {images}",
+                hint="use --images all|hybrid|none",
+            )
+        config_hash = sha256_text(json.dumps({"images": image_mode}, sort_keys=True))
         if self._meta("kb_kind") == "portable":
             raise UsageError(
                 "portable knowledge base is read-only for sync",
@@ -519,6 +543,7 @@ class KnowledgeStore:
                     and str(row["source_sha256"]) == digest
                     and str(row["parser_name"]) == parser_obj.name
                     and str(row["parser_version"]) == str(parser_version)
+                    and str(row["parser_config_hash"] or "") == config_hash
                 ):
                     normalizer = get_normalizer(str(row["content_format"]))
                     if normalizer.name != str(row["normalizer_name"]) or normalizer.version != str(
@@ -543,7 +568,8 @@ class KnowledgeStore:
                         ParseRequest(
                             source=source_path,
                             out_dir=parse_dir,
-                            include_assets=include_assets,
+                            include_assets=image_mode != "none",
+                            images=image_mode,
                         )
                     )
                     entry_path = (parse_dir / bundle.entry).resolve()
@@ -580,6 +606,7 @@ class KnowledgeStore:
                         mtime_ns=stat.st_mtime_ns,
                         parser_name=parser_obj.name,
                         parser_version=str(parser_version),
+                        parser_config_hash=config_hash,
                         content_format=bundle.format,
                         text=text,
                         normalized=normalized,
@@ -686,6 +713,7 @@ class KnowledgeStore:
         mtime_ns: int,
         parser_name: str,
         parser_version: str,
+        parser_config_hash: str,
         content_format: str,
         text: str,
         normalized: Any,
@@ -723,7 +751,7 @@ class KnowledgeStore:
                 "content_format, content_sha256, normalizer_name, normalizer_version, "
                 "locators_json, outline_json, title, warnings_json, losses_json, "
                 "assets_hash, indexed_at, status) "
-                "VALUES (?, ?, 'local', ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+                "VALUES (?, ?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
                 "?, 'ok')",
                 (
                     rel_path,
@@ -733,6 +761,7 @@ class KnowledgeStore:
                     mtime_ns,
                     parser_name,
                     parser_version,
+                    parser_config_hash,
                     content_format,
                     content_sha,
                     normalizer.name,

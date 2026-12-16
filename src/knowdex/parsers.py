@@ -74,6 +74,13 @@ def _docmux_version(binary: Path) -> str:
     return "unknown"
 
 
+def _supports_images_mode(version: str) -> bool:
+    match = re.match(r"(\d+)\.(\d+)", version)
+    if match is None:
+        return False
+    return (int(match.group(1)), int(match.group(2))) >= (0, 11)
+
+
 def _detect_pandoc_version() -> str | None:
     try:
         proc = _run_command(["pandoc", "--version"], timeout=30)
@@ -173,8 +180,18 @@ class DocmuxParser:
             str(request.out_dir),
             "--json",
         ]
-        if not request.include_assets:
+        image_mode = "none" if not request.include_assets else request.images
+        if image_mode not in {"all", "hybrid", "none"}:
+            raise UsageError(f"unknown images mode: {image_mode}")
+        if _supports_images_mode(self.version):
+            command += ["--images", image_mode]
+        elif image_mode == "none":
             command.append("--no-images")
+        elif image_mode == "all":
+            raise ParserError(
+                "docmux does not support --images all",
+                hint="install docmux 0.11 or newer",
+            )
         try:
             proc = _run_command(command)
         except subprocess.TimeoutExpired:

@@ -43,6 +43,7 @@ class ParseRequest:
     source: Path
     out_dir: Path
     include_assets: bool = True
+    images: str = "hybrid"
     options: dict[str, Any] = field(default_factory=dict)
 
 

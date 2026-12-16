@@ -91,26 +91,27 @@ knowdex parsers --json
 ## Quick start
 
 ```powershell
-# Index a folder. By default the database is created in FOLDER/.kb.
+# Index a folder. By default the database is created in FOLDER/.knowdex.
 knowdex sync "C:\study\materials" --json
 
-# Inspect and search the base (from anywhere, pass the same .kb path)
-knowdex status --kb "C:\study\materials\.kb" --json
-knowdex search "cost of poor software quality" --kb "C:\study\materials\.kb" --limit 8 --json
-knowdex show 42 --kb "C:\study\materials\.kb" --around 1 --json
-knowdex outline "lecture-4.pdf" --kb "C:\study\materials\.kb" --json
+# Inspect and search the base (from anywhere, pass the same .knowdex path)
+knowdex status --kb "C:\study\materials\.knowdex" --json
+knowdex search "cost of poor software quality" --kb "C:\study\materials\.knowdex" --limit 8 --json
+knowdex show 42 --kb "C:\study\materials\.knowdex" --around 1 --json
+knowdex outline "lecture-4.pdf" --kb "C:\study\materials\.knowdex" --json
 
 # Integrity and maintenance
-knowdex verify --kb "C:\study\materials\.kb" --json
-knowdex gc --kb "C:\study\materials\.kb" --json
+knowdex verify --kb "C:\study\materials\.knowdex" --json
+knowdex gc --kb "C:\study\materials\.knowdex" --json
 ```
 
 Default paths:
 
-- `knowdex sync FOLDER` without `--kb` uses `FOLDER/.kb`.
-- `knowdex init [FOLDER]` without `--kb` uses `FOLDER/.kb` (current directory by default).
-- `status`, `search`, `show`, `outline`, `verify`, `storage`, `gc`, `export` use `./.kb` unless `--kb PATH` is given.
-- `--kb` may point to a `.kb` directory or directly to a `.knowdex` portable file for read-only commands.
+- `knowdex sync FOLDER` without `--kb` uses `FOLDER/.knowdex`.
+- `knowdex init [FOLDER]` without `--kb` uses `FOLDER/.knowdex` (current directory by default).
+- `status`, `search`, `show`, `outline`, `verify`, `storage`, `gc`, `export` use `./.knowdex` unless `--kb PATH` is given.
+- `--kb` may point to the `.knowdex/` directory or directly to a portable `.knowdex`
+  file for read-only commands; directories are checked first.
 
 Exit codes: `0` success, `2` usage error, `3` completed with warnings/errors,
 `4` missing dependency, `5` corrupt or unreadable data, `6` verification failed.
@@ -121,7 +122,7 @@ Exit codes: `0` success, `2` usage error, `3` completed with warnings/errors,
 |---|---|
 | `knowdex version [--json]` | Package version and database schema |
 | `knowdex parsers [--json]` | List built-in and installed parsers |
-| `knowdex init [FOLDER] [--kb DIR]` | Initialize `.kb/kb.sqlite` and storage policy |
+| `knowdex init [FOLDER] [--kb DIR]` | Initialize `.knowdex/kb.sqlite` and storage policy |
 | `knowdex sync FOLDER [--kb DIR] [--parser SPEC] [--no-assets]` | Incrementally index a folder |
 | `knowdex status [--kb PATH]` | Counts, storage policy and indexed documents |
 | `knowdex search QUERY [--kb PATH] [--limit N] [--source PREFIX] [--no-assets] [--kind KIND] [--cite MODE]` | BM25 search over chunks |
@@ -160,6 +161,21 @@ All commands support `--json`. The JSON envelope is:
 }
 ```
 
+## Image extraction modes
+
+`knowdex sync --images MODE` forwards the extraction policy to the parser:
+
+- `hybrid` (default): parser extracts content images including image-only pages
+  and unique full-page images, skipping only repeated full-page backgrounds
+  (`docmux` records `images.background`); `--no-assets` is an alias for `none`;
+- `all`: extract every image object, including backgrounds and full-page scans;
+- `none`: do not extract images (`images.disabled`).
+
+The mode is part of the parser cache key (`parser_config_hash`): changing
+`--images` causes affected local documents to be re-parsed on `sync`.
+Portable/imported documents have no source files and cannot gain new assets
+until re-imported from a local source.
+
 ## Incremental sync and hashing
 
 For every supported source file knowdex computes `source_sha256` itself before
@@ -183,17 +199,17 @@ supports it and found nothing.
 ## Storage policy
 
 ```powershell
-knowdex storage show --kb .kb --json
-knowdex storage set --kb .kb --content hybrid --content-max-chars 200000 `
+knowdex storage show --kb .knowdex --json
+knowdex storage set --kb .knowdex --content hybrid --content-max-chars 200000 `
                     --assets hybrid --assets-max-bytes 65536 --json
-knowdex storage rebalance --kb .kb --dry-run --json
-knowdex storage rebalance --kb .kb --json
+knowdex storage rebalance --kb .knowdex --dry-run --json
+knowdex storage rebalance --kb .knowdex --json
 ```
 
 | Mode | Text/Markdown | Assets (images/media) |
 |---|---|---|
 | `embedded` | inside SQLite (`text_objects.text_content`) | BLOB in SQLite (`binary_objects.blob_content`) |
-| `external` | files under `.kb/files/<sha>/` | files under `.kb/blobs/<sha>/` |
+| `external` | files under `.knowdex/files/<sha>/` | files under `.knowdex/blobs/<sha>/` |
 | `hybrid` | `<= content_max_chars` embedded, else external | `<= assets_max_bytes` embedded, else external |
 
 Defaults: `content_mode=embedded`, `content_max_chars=200000`,
@@ -268,9 +284,9 @@ never included. `--assets embed` (default) also embeds images/media as BLOBs;
 `--assets omit` keeps the snapshot small and searchable but without images.
 
 ```powershell
-knowdex export exam.knowdex --kb .kb --assets embed --json
+knowdex export exam.knowdex --kb .knowdex --assets embed --json
 knowdex search "exam question" --kb exam.knowdex --json
-knowdex import exam.knowdex --kb .kb-new --json
+knowdex import exam.knowdex --kb .knowdex-new --json
 ```
 
 Portable documents have `source_state = "portable"`, `source_uri = NULL` and

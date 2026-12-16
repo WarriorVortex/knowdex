@@ -23,7 +23,7 @@ def write_text(path: Path, text: str) -> Path:
 
 
 def make_store(tmp_path: Path, policy: StoragePolicy | None = None) -> KnowledgeStore:
-    return KnowledgeStore.initialize(tmp_path / ".kb", policy=policy)
+    return KnowledgeStore.initialize(tmp_path / ".knowdex", policy=policy)
 
 
 def test_hashing_helpers(tmp_path: Path) -> None:
@@ -691,3 +691,108 @@ def test_citation_modes_and_source_links(tmp_path: Path) -> None:
         parse_citation_spec("bogus")
     assert parse_citation_spec("page,lines") == ("page", "lines")
     assert parse_citation_spec("auto") == ("page", "slide", "sheet", "heading", "lines")
+
+
+def test_sync_images_policy_invalidates_parser_cache(tmp_path: Path) -> None:
+    parser_file = tmp_path / "images_parser.py"
+    write_text(
+        parser_file,
+        textwrap.dedent(
+            """\
+            from knowdex.models import ParsedBundle, ParseRequest
+
+            class ImagesParser:
+                name = "images-parser"
+                version = "1"
+
+                def parse(self, request: ParseRequest) -> ParsedBundle:
+                    (request.out_dir / "doc.md").write_text("# Images\\n\\nBody", encoding="utf-8")
+                    assets = ()
+                    if request.include_assets:
+                        assets_dir = request.out_dir / "assets"
+                        assets_dir.mkdir()
+                        name = f"{request.images}.bin"
+                        (assets_dir / name).write_bytes(b"image:" + request.images.encode())
+                        assets = (f"assets/{name}",)
+                    return ParsedBundle(
+                        directory=request.out_dir,
+                        format="markdown",
+                        entry="doc.md",
+                        assets=assets,
+                    )
+            """
+        ),
+    )
+    folder = tmp_path / "materials"
+    write_text(folder / "a.md", "source")
+    spec = f"{parser_file}:ImagesParser"
+    with make_store(tmp_path) as store:
+        stats, warnings = store.sync(folder, parser=spec)
+        assert (stats.added, stats.errors, warnings) == (1, 0, [])
+        first_hash = store.conn.execute(
+            "SELECT parser_config_hash FROM documents WHERE rel_path = 'a.md'"
+        ).fetchone()["parser_config_hash"]
+        assert first_hash
+        assert store.status()["counts"]["assets"] == 1
+        stats, _ = store.sync(folder, parser=spec)
+        assert stats.unchanged == 1
+        stats, _ = store.sync(folder, parser=spec, images="none")
+        assert stats.updated == 1
+        assert store.status()["counts"]["assets"] == 0
+        none_hash = store.conn.execute(
+            "SELECT parser_config_hash FROM documents WHERE rel_path = 'a.md'"
+        ).fetchone()["parser_config_hash"]
+        assert none_hash != first_hash
+        stats, _ = store.sync(folder, parser=spec, images="all")
+        assert stats.updated == 1
+        assert store.status()["counts"]["assets"] == 1
+        all_hash = store.conn.execute(
+            "SELECT parser_config_hash FROM documents WHERE rel_path = 'a.md'"
+        ).fetchone()["parser_config_hash"]
+        assert all_hash not in {first_hash, none_hash}
+        stats, _ = store.sync(folder, parser=spec, images="all")
+        assert stats.unchanged == 1
+        with pytest.raises(UsageError, match="unknown images mode"):
+            store.sync(folder, parser=spec, images="bogus")
+
+
+def test_docmux_parser_passes_images_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_binary = tmp_path / "docmux.exe"
+    fake_binary.write_bytes(b"x")
+    monkeypatch.setattr("knowdex.parsers.find_docmux", lambda: fake_binary)
+    calls: list[list[str]] = []
+
+    def fake_run(args: list[str], *, timeout: int = 300) -> Any:
+        _ = timeout
+        calls.append(list(args))
+
+        class Proc:
+            def __init__(self, rc: int, out: str) -> None:
+                self.returncode = rc
+                self.stdout = out
+                self.stderr = ""
+
+        if "version" in args:
+            return Proc(0, '{"result": {"version": "0.11.0.dev0"}}')
+        out_dir = Path(args[args.index("-o") + 1])
+        md_path = out_dir / "doc.md"
+        md_path.write_text("# Doc\n\nBody", encoding="utf-8")
+        manifest_path = out_dir / "manifest.json"
+        manifest_path.write_text('{"warnings": [], "losses": []}', encoding="utf-8")
+        result = {"ok": True, "result": {"md": str(md_path), "manifest": str(manifest_path)}}
+        return Proc(0, __import__("json").dumps(result))
+
+    monkeypatch.setattr("knowdex.parsers._run_command", fake_run)
+    parser = DocmuxParser()
+    source = write_text(tmp_path / "doc.md", "x")
+    for mode in ("hybrid", "all", "none"):
+        out = tmp_path / f"out-{mode}"
+        out.mkdir()
+        parser.parse(
+            ParseRequest(source=source, out_dir=out, images=mode, include_assets=mode != "none")
+        )
+    read_calls = [call for call in calls if "read" in call]
+    assert len(read_calls) == 3
+    assert all("--images" in call for call in read_calls)
+    modes = [call[call.index("--images") + 1] for call in read_calls]
+    assert modes == ["hybrid", "all", "none"]
